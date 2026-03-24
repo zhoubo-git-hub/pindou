@@ -193,6 +193,24 @@
       <span style="font-size:.9rem;font-weight:600">在格子内显示编号（适合大格子打印用）</span>
     </div>
 
+    <div style="margin-top:10px;display:flex;align-items:center;gap:10px">
+      <label class="toggle">
+        <input type="checkbox" id="flatColorToggle" checked />
+        <span class="slider"></span>
+      </label>
+      <span style="font-size:.9rem;font-weight:600">扁平化模式（去渐变，纯色块，更干净）</span>
+    </div>
+
+    <div style="margin-top:10px;display:flex;align-items:center;gap:10px">
+      <label for="cartoonMode" style="font-size:.9rem;font-weight:600">卡通模式：</label>
+      <select id="cartoonMode" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);font-size:.85rem">
+        <option value="auto" selected>自动检测</option>
+        <option value="on">强制开启</option>
+        <option value="off">关闭</option>
+      </select>
+      <span style="font-size:.78rem;color:var(--text-secondary)">卡通图自动纯化颜色、强化轮廓</span>
+    </div>
+
     <button class="btn btn-primary" id="generateBtn" disabled>
       <span class="spinner" id="spinner"></span>
       <span id="btnText">生成拼豆图</span>
@@ -218,20 +236,50 @@
 
     <div class="result-grid">
       <div class="card">
-        <div class="section-title">拼豆图纸预览</div>
+        <div class="section-title">① 主拼豆图纸（彩色）</div>
         <div class="preview-wrap">
           <img id="previewImg" alt="拼豆图纸" />
         </div>
-        <button class="btn btn-outline" id="downloadBtn" style="width:100%">下载 PNG 图纸</button>
+        <button class="btn btn-outline" id="downloadBtn" style="width:100%">下载主图纸 (300dpi)</button>
       </div>
 
       <div class="card">
-        <div class="section-title">所需材料清单</div>
-        <div style="max-height:500px;overflow-y:auto">
+        <div class="section-title">② 编号版图纸（对照用）</div>
+        <div class="preview-wrap">
+          <img id="numberedImg" alt="编号版图纸" />
+        </div>
+        <button class="btn btn-outline" id="downloadNumberedBtn" style="width:100%">下载编号版 (300dpi)</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:24px">
+      <div class="section-title">③ 材料清单（可单独打印）</div>
+      <div style="display:flex;gap:24px;flex-wrap:wrap">
+        <div class="preview-wrap" style="flex:1;min-width:300px">
+          <img id="legendImg" alt="材料清单" />
+        </div>
+        <div style="flex:1;min-width:300px;max-height:500px;overflow-y:auto">
           <table class="color-table">
-            <thead><tr><th>图纸编号</th><th>拼豆颜色</th><th style="text-align:right">所需数量</th></tr></thead>
+            <thead><tr><th>编号</th><th>拼豆颜色</th><th style="text-align:right">实际用量</th><th style="text-align:right">建议采购</th></tr></thead>
             <tbody id="colorTableBody"></tbody>
           </table>
+        </div>
+      </div>
+      <button class="btn btn-outline" id="downloadLegendBtn" style="width:100%;margin-top:12px">下载材料清单 (300dpi)</button>
+    </div>
+
+    <div class="card" style="margin-top:24px">
+      <div class="section-title">④ 商品展示图（电商实物效果）</div>
+      <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">
+        <div class="preview-wrap" style="flex:1;min-width:320px">
+          <img id="showcaseImg" alt="商品展示图" />
+        </div>
+        <div style="flex:0 0 auto;display:flex;flex-direction:column;gap:12px;padding-top:8px">
+          <div style="font-size:.85rem;color:#666;line-height:1.6;max-width:260px">
+            模拟拼豆成品实物效果，可直接用于电商详情页、朋友圈展示等。<br>
+            带木质纹理背景 + 柔和阴影，让顾客直观感受成品效果。
+          </div>
+          <button class="btn btn-primary" id="downloadShowcaseBtn" style="width:100%">下载展示图 (300dpi)</button>
         </div>
       </div>
     </div>
@@ -363,6 +411,8 @@ generateBtn.addEventListener("click", async () => {
   form.append("cell_size", document.getElementById("cellSize").value);
   form.append("remove_bg", useBg ? "1" : "0");
   form.append("show_numbers", document.getElementById("showNumbersToggle").checked ? "1" : "0");
+  form.append("flat_color", document.getElementById("flatColorToggle").checked ? "1" : "0");
+  form.append("cartoon_mode", document.getElementById("cartoonMode").value);
   form.append("bg_color_r", bgR);
   form.append("bg_color_g", bgG);
   form.append("bg_color_b", bgB);
@@ -395,12 +445,17 @@ generateBtn.addEventListener("click", async () => {
 
 function renderResult(data) {
   document.getElementById("statsBar").innerHTML = `
-    <div class="stat-item"><div class="num">${data.grid_size.width} x ${data.grid_size.height}</div><div class="label">网格尺寸</div></div>
-    <div class="stat-item"><div class="num">${data.total_beads}</div><div class="label">拼豆总数</div></div>
+    <div class="stat-item"><div class="num">${data.grid_size.width} × ${data.grid_size.height}</div><div class="label">网格尺寸</div></div>
     <div class="stat-item"><div class="num">${data.colors.length}</div><div class="label">颜色种类</div></div>
+    <div class="stat-item"><div class="num">${data.total_beads.toLocaleString()}</div><div class="label">实际用量</div></div>
+    <div class="stat-item"><div class="num">${data.total_buy.toLocaleString()}</div><div class="label">建议采购 (${data.pack_size}颗/包)</div></div>
+    <div class="stat-item"><div class="num">${data.total_packs}</div><div class="label">总包数</div></div>
   `;
 
   document.getElementById("previewImg").src = `/api/preview/${data.task_id}`;
+  document.getElementById("numberedImg").src = `/api/preview-numbered/${data.task_id}`;
+  document.getElementById("legendImg").src = `/api/preview-legend/${data.task_id}`;
+  document.getElementById("showcaseImg").src = `/api/preview-showcase/${data.task_id}`;
 
   const tbody = document.getElementById("colorTableBody");
   const beadHex = c => {
@@ -419,20 +474,49 @@ function renderResult(data) {
           </div>
         </div>
       </td>
-      <td class="bead-count">${c.count} <span>颗</span></td>
+      <td class="bead-count">${c.count.toLocaleString()} <span>颗</span></td>
+      <td class="bead-count">${c.buy.toLocaleString()} <span>颗 (${c.packs}包)</span></td>
     </tr>
   `).join("");
+
+  tbody.innerHTML += `
+    <tr style="background:#f0f0ff;font-weight:700">
+      <td></td>
+      <td>合计</td>
+      <td class="bead-count">${data.total_beads.toLocaleString()} <span>颗</span></td>
+      <td class="bead-count">${data.total_buy.toLocaleString()} <span>颗 (${data.total_packs}包)</span></td>
+    </tr>
+  `;
 
   resultSection.style.display = "block";
   resultSection.scrollIntoView({ behavior: "smooth" });
 }
 
+function downloadFile(url, filename) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+}
+
 document.getElementById("downloadBtn").addEventListener("click", () => {
   if (!currentTaskId) return;
-  const a = document.createElement("a");
-  a.href = `/api/download/${currentTaskId}`;
-  a.download = `pindou_${currentTaskId}.png`;
-  a.click();
+  downloadFile(`/api/download/${currentTaskId}`, `pindou_${currentTaskId}.png`);
+});
+
+document.getElementById("downloadNumberedBtn").addEventListener("click", () => {
+  if (!currentTaskId) return;
+  downloadFile(`/api/download-numbered/${currentTaskId}`, `pindou_numbered_${currentTaskId}.png`);
+});
+
+document.getElementById("downloadLegendBtn").addEventListener("click", () => {
+  if (!currentTaskId) return;
+  downloadFile(`/api/download-legend/${currentTaskId}`, `pindou_legend_${currentTaskId}.png`);
+});
+
+document.getElementById("downloadShowcaseBtn").addEventListener("click", () => {
+  if (!currentTaskId) return;
+  downloadFile(`/api/download-showcase/${currentTaskId}`, `pindou_showcase_${currentTaskId}.png`);
 });
 </script>
 </body>

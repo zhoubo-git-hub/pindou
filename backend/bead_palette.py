@@ -115,34 +115,146 @@ BEAD_COLORS: list[tuple[str, str, int, int, int]] = [
 ]
 # fmt: on
 
-_palette_rgb: np.ndarray | None = None
-_palette_codes: list[str] = [c[0] for c in BEAD_COLORS]
-_palette_names: list[str] = [c[1] for c in BEAD_COLORS]
+# ── 全量色板索引 ──
+_all_palette_codes: list[str] = [c[0] for c in BEAD_COLORS]
+_all_palette_names: list[str] = [c[1] for c in BEAD_COLORS]
+_all_palette_rgb: np.ndarray | None = None
 
 
-def _get_palette_array() -> np.ndarray:
-    """延迟构建 (N, 3) float64 色板矩阵。"""
-    global _palette_rgb
-    if _palette_rgb is None:
-        _palette_rgb = np.array(
-            [(r, g, b) for _, _, r, g, b in BEAD_COLORS],
-            dtype=np.float64,
+def _get_full_palette() -> np.ndarray:
+    global _all_palette_rgb
+    if _all_palette_rgb is None:
+        _all_palette_rgb = np.array(
+            [(r, g, b) for _, _, r, g, b in BEAD_COLORS], dtype=np.float64,
         )
-    return _palette_rgb
+    return _all_palette_rgb
 
 
-def _boost_saturation(rgb: np.ndarray, factor: float = 1.6) -> np.ndarray:
-    """将 RGB 颜色的饱和度提升，使匹配倾向更鲜艳的色号。"""
-    from colorsys import rgb_to_hsv, hsv_to_rgb
+# ── 鲜艳色号子集（排除所有灰色/暗色/模糊变体）──
+VIVID_CODES: set[str] = {
+    # 黑白
+    "A2",   # 白色
+    "C7",   # 黑色
+    # 肤色/棕色（只保留代表色）
+    "A10",  # 浅肤
+    "A11",  # 肤色
+    "A15",  # 棕色
+    # 红色
+    "A22",  # 大红
+    # 粉色
+    "B1",   # 浅粉
+    "B2",   # 淡粉
+    "B10",  # 粉色
+    "B14",  # 玫红
+    # 紫色
+    "B19",  # 紫色
+    # 蓝色
+    "B27",  # 宝蓝
+    "B30",  # 天蓝
+    "B31",  # 亮蓝
+    "B32",  # 浅蓝
+    # 绿色
+    "C14",  # 翠绿
+    "C16",  # 绿色
+    "C17",  # 嫩绿
+    # 黄色
+    "C27",  # 柠檬黄
+    "C28",  # 明黄
+    "C29",  # 金黄
+    # 橙色/红棕
+    "A20",  # 红棕
+}
 
-    result = np.empty_like(rgb, dtype=np.float64)
-    for i in range(len(rgb)):
-        r, g, b = rgb[i] / 255.0
-        h, s, v = rgb_to_hsv(r, g, b)
-        s = min(s * factor, 1.0)
-        r2, g2, b2 = hsv_to_rgb(h, s, v)
-        result[i] = [r2 * 255, g2 * 255, b2 * 255]
-    return result
+_vivid_indices: list[int] | None = None
+_vivid_palette: np.ndarray | None = None
+_vivid_codes: list[str] | None = None
+_vivid_names: list[str] | None = None
+
+
+def _get_vivid_palette() -> tuple[np.ndarray, list[str], list[str]]:
+    global _vivid_indices, _vivid_palette, _vivid_codes, _vivid_names
+    if _vivid_palette is None:
+        full = _get_full_palette()
+        _vivid_indices = [i for i, c in enumerate(BEAD_COLORS) if c[0] in VIVID_CODES]
+        _vivid_palette = full[_vivid_indices]
+        _vivid_codes = [_all_palette_codes[i] for i in _vivid_indices]
+        _vivid_names = [_all_palette_names[i] for i in _vivid_indices]
+    return _vivid_palette, _vivid_codes, _vivid_names
+
+
+# ── 黑白常量 ──
+_BLACK_CODE = "C7"
+_BLACK_NAME = "黑色"
+_BLACK_RGB  = np.array([8, 8, 8], dtype=np.uint8)
+_WHITE_CODE = "A2"
+_WHITE_NAME = "白色"
+_WHITE_RGB  = np.array([255, 255, 255], dtype=np.uint8)
+
+_DARK_LUMINANCE   = 100   # 亮度 < 此值 → 黑色
+_GREY_SAT_LIMIT   = 0.12  # 饱和度 < 此值视为灰色
+_GREY_WHITE_SPLIT = 180   # 灰色亮度 >= 此值 → 白色，否则 → 黑色
+_GREY_RGB_SPREAD  = 15    # max(R,G,B)-min(R,G,B) < 此值 → 视为灰色
+
+# MARD 色板中的纯灰色系色号（R≈G≈B）
+_GREY_SAFE_CODES: set[str] = {"A2", "A4", "A5", "A6", "A7", "A8", "A9", "C7"}
+_grey_safe_cache: list[tuple[int, float]] | None = None
+
+
+def _get_grey_safe() -> list[tuple[int, float]]:
+    """返回灰色安全色的 (index, luminance) 列表，按亮度排序。"""
+    global _grey_safe_cache
+    if _grey_safe_cache is None:
+        palette = _get_full_palette()
+        items = []
+        for i, code in enumerate(_all_palette_codes):
+            if code in _GREY_SAFE_CODES:
+                r, g, b = palette[i]
+                items.append((i, _luminance(r, g, b)))
+        items.sort(key=lambda x: x[1])
+        _grey_safe_cache = items
+    return _grey_safe_cache
+
+
+def _luminance(r: float, g: float, b: float) -> float:
+    """感知亮度（ITU-R BT.601），范围 0-255。"""
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+_full_hsv_cache: np.ndarray | None = None
+
+
+def _get_full_hsv() -> np.ndarray:
+    """缓存完整 MARD 色板的 HSV 值，形状 (N, 3)。"""
+    global _full_hsv_cache
+    if _full_hsv_cache is None:
+        from colorsys import rgb_to_hsv as _r2h
+        palette = _get_full_palette()
+        hsv_list = []
+        for r, g, b in palette:
+            hsv_list.append(_r2h(r / 255.0, g / 255.0, b / 255.0))
+        _full_hsv_cache = np.array(hsv_list, dtype=np.float64)
+    return _full_hsv_cache
+
+
+def _hsv_distance(
+    h1: float, s1: float, v1: float,
+    h2: float, s2: float, v2: float,
+) -> float:
+    """
+    HSV 加权感知距离。
+
+    色相差（环形）权重最高，饱和度次之，亮度最低。
+    这样红色永远优先匹配红系色号，不会跑到粉灰系。
+    """
+    dh = min(abs(h1 - h2), 1.0 - abs(h1 - h2))
+    ds = abs(s1 - s2)
+    dv = abs(v1 - v2)
+
+    W_H = 4.0
+    W_S = 2.0
+    W_V = 1.0
+
+    return (W_H * dh) ** 2 + (W_S * ds) ** 2 + (W_V * dv) ** 2
 
 
 def snap_to_bead_colors(
@@ -150,30 +262,86 @@ def snap_to_bead_colors(
     vivid: bool = True,
 ) -> tuple[np.ndarray, list[str], list[str]]:
     """
-    将 K-means 聚类中心吸附到最近的 MARD 真实拼豆色号。
+    将颜色中心吸附到 MARD 拼豆色号（完整 88 色）。
 
-    参数:
-        centers: (K, 3) uint8, K-means 聚类中心 RGB
-        vivid:   为 True 时提升饱和度后再匹配，优先选鲜艳色号
+    策略（按优先级依次判断）:
+      1. 纯黑区域：亮度极低 且 低饱和度 → 黑色 C7
+      2. 灰色区域：饱和度 < 0.12 → 按亮度匹配最近的灰/黑/白
+      3. 有彩色 → 在 HSV 空间匹配最近色号（色相优先）
 
-    返回:
-        snapped: (K, 3) uint8   吸附后的 RGB（真实拼豆颜色）
-        codes:   长度 K 的 MARD 色号列表（如 "A22"）
-        names:   长度 K 的中文名称列表（如 "大红"）
+    使用完整 88 色 MARD 色板，确保颜色映射更贴近原图。
     """
-    palette = _get_palette_array()
+    from colorsys import rgb_to_hsv
+
+    full_palette = _get_full_palette()
+    full_hsv = _get_full_hsv()
     centers_f = centers.astype(np.float64)
 
-    if vivid:
-        centers_f = _boost_saturation(centers_f)
+    snapped = np.empty((len(centers_f), 3), dtype=np.uint8)
+    codes: list[str] = []
+    names: list[str] = []
 
-    diff = centers_f[:, None, :] - palette[None, :, :]
-    dists = np.sqrt(np.sum(diff ** 2, axis=2))
+    grey_safe = _get_grey_safe()
 
-    nearest_idx = np.argmin(dists, axis=1)
+    for i in range(len(centers_f)):
+        r, g, b = centers_f[i]
+        lum = _luminance(r, g, b)
+        h, s, v = rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
 
-    snapped = palette[nearest_idx].astype(np.uint8)
-    codes = [_palette_codes[i] for i in nearest_idx]
-    names = [_palette_names[i] for i in nearest_idx]
+        # Rule 0: 灰色保护 — R≈G≈B (差值<15) 强制只映射灰色系 MARD
+        rgb_spread = float(max(r, g, b) - min(r, g, b))
+        if rgb_spread < _GREY_RGB_SPREAD:
+            best_idx, best_dist = grey_safe[0][0], float("inf")
+            for gs_idx, gs_lum in grey_safe:
+                d = abs(lum - gs_lum)
+                if d < best_dist:
+                    best_dist = d
+                    best_idx = gs_idx
+            snapped[i] = full_palette[best_idx].astype(np.uint8)
+            codes.append(_all_palette_codes[best_idx])
+            names.append(_all_palette_names[best_idx])
+            continue
+
+        # Rule 1: 极暗无彩 → 黑色
+        if lum < 40 and s < 0.20:
+            snapped[i] = _BLACK_RGB
+            codes.append(_BLACK_CODE)
+            names.append(_BLACK_NAME)
+            continue
+
+        # Rule 2: 低饱和 → 在灰度系列中按亮度找最近
+        if s < _GREY_SAT_LIMIT:
+            best_idx = 0
+            best_dist = float("inf")
+            for j in range(len(full_hsv)):
+                _, ps, _ = full_hsv[j]
+                if ps > 0.15:
+                    continue
+                pr, pg, pb = full_palette[j]
+                p_lum = _luminance(pr, pg, pb)
+                d = abs(lum - p_lum)
+                if d < best_dist:
+                    best_dist = d
+                    best_idx = j
+            snapped[i] = full_palette[best_idx].astype(np.uint8)
+            codes.append(_all_palette_codes[best_idx])
+            names.append(_all_palette_names[best_idx])
+            continue
+
+        # Rule 3: 有彩色 → 全色板 HSV 加权距离（色相优先）
+        best_idx = 0
+        best_dist = float("inf")
+        for j in range(len(full_hsv)):
+            ph, ps, pv = full_hsv[j]
+            if ps < 0.05:
+                continue
+            d = _hsv_distance(h, s, v, ph, ps, pv)
+            if d < best_dist:
+                best_dist = d
+                best_idx = j
+
+        snapped[i] = full_palette[best_idx].astype(np.uint8)
+        codes.append(_all_palette_codes[best_idx])
+        names.append(_all_palette_names[best_idx])
 
     return snapped, codes, names

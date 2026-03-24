@@ -67,6 +67,8 @@ async def generate(
     cell_size: int = Form(default=20),
     remove_bg: int = Form(default=0),
     show_numbers: int = Form(default=0),
+    flat_color: int = Form(default=0),
+    cartoon_mode: str = Form(default="auto"),
     bg_color_r: int = Form(default=255),
     bg_color_g: int = Form(default=255),
     bg_color_b: int = Form(default=255),
@@ -90,6 +92,8 @@ async def generate(
             do_remove_bg=bool(remove_bg),
             bg_color=bg,
             show_numbers=bool(show_numbers),
+            flat_color=bool(flat_color),
+            cartoon_mode=cartoon_mode,
         )
     except Exception as e:
         logger.error("生成失败:\n%s", traceback.format_exc())
@@ -102,57 +106,122 @@ async def generate(
         r, g, b = c.rgb
         return r >= 240 and g >= 240 and b >= 240
 
-    materials = [
-        {
+    PACK_SIZE = 50
+
+    materials = []
+    for c in result.colors:
+        if _is_background(c):
+            continue
+        buy = ((c.count + PACK_SIZE - 1) // PACK_SIZE) * PACK_SIZE
+        materials.append({
             "index": c.index,
             "rgb": list(c.rgb),
             "hex": c.hex_code,
             "count": c.count,
+            "buy": buy,
+            "packs": buy // PACK_SIZE,
             "bead_code": c.bead_code,
             "bead_name": c.bead_name,
             "bead_rgb": list(c.bead_rgb),
-        }
-        for c in result.colors
-        if not _is_background(c)
-    ]
+        })
+
+    total_count = sum(m["count"] for m in materials)
+    total_buy = sum(m["buy"] for m in materials)
 
     return {
         "task_id": task_id,
         "grid_size": {"width": result.width, "height": result.height},
         "colors": materials,
-        "total_beads": sum(m["count"] for m in materials),
+        "total_beads": total_count,
+        "total_buy": total_buy,
+        "total_packs": sum(m["packs"] for m in materials),
+        "pack_size": PACK_SIZE,
         "pixel_matrix": result.pixel_matrix,
     }
 
 
+def _serve_image(img, filename: str, inline: bool = False):
+    """将 PIL Image 以 300dpi PNG 输出。"""
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", dpi=(300, 300))
+    buf.seek(0)
+    disp = "inline" if inline else "attachment"
+    return StreamingResponse(
+        buf, media_type="image/png",
+        headers={"Content-Disposition": f"{disp}; filename={filename}"},
+    )
+
+
 @app.get("/api/download/{task_id}")
 async def download(task_id: str):
-    """下载拼豆图纸 PNG。"""
+    """下载主拼豆图纸 PNG（300dpi）。"""
     result = TASKS.get(task_id)
     if not result:
         return JSONResponse(status_code=404, content={"error": "任务不存在或已过期"})
+    return _serve_image(result.grid_image, f"pindou_{task_id}.png")
 
-    buf = io.BytesIO()
-    result.grid_image.save(buf, format="PNG")
-    buf.seek(0)
-    return StreamingResponse(
-        buf,
-        media_type="image/png",
-        headers={"Content-Disposition": f"attachment; filename=pindou_{task_id}.png"},
-    )
+
+@app.get("/api/download-numbered/{task_id}")
+async def download_numbered(task_id: str):
+    """下载编号版图纸 PNG（300dpi）。"""
+    result = TASKS.get(task_id)
+    if not result:
+        return JSONResponse(status_code=404, content={"error": "任务不存在或已过期"})
+    return _serve_image(result.numbered_image, f"pindou_numbered_{task_id}.png")
+
+
+@app.get("/api/download-legend/{task_id}")
+async def download_legend(task_id: str):
+    """下载材料清单 PNG（300dpi）。"""
+    result = TASKS.get(task_id)
+    if not result:
+        return JSONResponse(status_code=404, content={"error": "任务不存在或已过期"})
+    return _serve_image(result.legend_image, f"pindou_legend_{task_id}.png")
 
 
 @app.get("/api/preview/{task_id}")
 async def preview(task_id: str):
-    """在线预览拼豆图纸。"""
+    """在线预览主拼豆图纸。"""
     result = TASKS.get(task_id)
     if not result:
         return JSONResponse(status_code=404, content={"error": "任务不存在或已过期"})
+    return _serve_image(result.grid_image, "preview.png", inline=True)
 
-    buf = io.BytesIO()
-    result.grid_image.save(buf, format="PNG")
-    buf.seek(0)
-    return StreamingResponse(buf, media_type="image/png")
+
+@app.get("/api/preview-numbered/{task_id}")
+async def preview_numbered(task_id: str):
+    """在线预览编号版图纸。"""
+    result = TASKS.get(task_id)
+    if not result:
+        return JSONResponse(status_code=404, content={"error": "任务不存在或已过期"})
+    return _serve_image(result.numbered_image, "numbered.png", inline=True)
+
+
+@app.get("/api/preview-legend/{task_id}")
+async def preview_legend(task_id: str):
+    """在线预览材料清单。"""
+    result = TASKS.get(task_id)
+    if not result:
+        return JSONResponse(status_code=404, content={"error": "任务不存在或已过期"})
+    return _serve_image(result.legend_image, "legend.png", inline=True)
+
+
+@app.get("/api/download-showcase/{task_id}")
+async def download_showcase(task_id: str):
+    """下载商品展示图 PNG（300dpi）。"""
+    result = TASKS.get(task_id)
+    if not result:
+        return JSONResponse(status_code=404, content={"error": "任务不存在或已过期"})
+    return _serve_image(result.showcase_image, f"pindou_showcase_{task_id}.png")
+
+
+@app.get("/api/preview-showcase/{task_id}")
+async def preview_showcase(task_id: str):
+    """在线预览商品展示图。"""
+    result = TASKS.get(task_id)
+    if not result:
+        return JSONResponse(status_code=404, content={"error": "任务不存在或已过期"})
+    return _serve_image(result.showcase_image, "showcase.png", inline=True)
 
 
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
