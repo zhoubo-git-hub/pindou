@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>拼豆图自动生成平台</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#f0f2f5;--card:#fff;--primary:#4f46e5;--primary-hover:#4338ca;
+    --text:#1e293b;--text-secondary:#64748b;--border:#e2e8f0;--radius:12px;
+    --green:#16a34a;--green-hover:#15803d;
+  }
+  body{font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+  .container{max-width:1100px;margin:0 auto;padding:24px 16px}
+  header{text-align:center;padding:40px 0 24px}
+  header h1{font-size:2rem;font-weight:700;color:var(--primary)}
+  header p{color:var(--text-secondary);margin-top:8px;font-size:1.05rem}
+
+  .card{background:var(--card);border-radius:var(--radius);box-shadow:0 1px 3px rgba(0,0,0,.08);padding:28px;margin-bottom:24px}
+
+  .upload-zone{border:2px dashed var(--border);border-radius:var(--radius);padding:48px 24px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
+  .upload-zone:hover,.upload-zone.dragover{border-color:var(--primary);background:#eef2ff}
+  .upload-zone input{display:none}
+  .upload-zone .icon{font-size:3rem;margin-bottom:12px}
+  .upload-zone .hint{color:var(--text-secondary)}
+  .upload-zone .file-name{margin-top:8px;font-weight:600;color:var(--primary)}
+
+  .original-preview{max-width:200px;max-height:200px;margin:12px auto 0;border-radius:8px;display:none}
+
+  .params{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-top:20px}
+  .params label{font-size:.9rem;font-weight:600;display:block;margin-bottom:4px}
+  .params input,.params select{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:.95rem;outline:none;transition:border-color .2s}
+  .params input:focus{border-color:var(--primary)}
+
+  /* 抠图功能区 */
+  .rembg-section{margin-top:20px;padding:20px;border:1px solid var(--border);border-radius:var(--radius);background:#fafbfc}
+  .rembg-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .rembg-header .title{font-weight:700;font-size:1rem}
+  .rembg-header .desc{font-size:.85rem;color:var(--text-secondary)}
+
+  .toggle{position:relative;width:48px;height:26px;flex-shrink:0}
+  .toggle input{opacity:0;width:0;height:0}
+  .toggle .slider{position:absolute;inset:0;background:#cbd5e1;border-radius:26px;cursor:pointer;transition:background .2s}
+  .toggle .slider::before{content:"";position:absolute;height:20px;width:20px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:transform .2s}
+  .toggle input:checked+.slider{background:var(--primary)}
+  .toggle input:checked+.slider::before{transform:translateX(22px)}
+
+  .rembg-options{display:none;margin-top:16px;gap:16px}
+  .rembg-options.show{display:flex;flex-wrap:wrap;align-items:end}
+  .rembg-options .opt-group{display:flex;flex-direction:column;gap:4px}
+  .rembg-options label{font-size:.85rem;font-weight:600}
+  .rembg-options input[type="color"]{width:44px;height:36px;border:1px solid var(--border);border-radius:6px;padding:2px;cursor:pointer}
+
+  .btn-preview-bg{padding:8px 20px;border:2px solid var(--green);background:transparent;color:var(--green);border-radius:8px;font-size:.9rem;font-weight:600;cursor:pointer;transition:background .2s}
+  .btn-preview-bg:hover{background:#f0fdf4}
+  .btn-preview-bg:disabled{opacity:.5;cursor:not-allowed}
+
+  .rembg-preview{display:none;margin-top:16px;text-align:center}
+  .rembg-preview img{max-width:240px;max-height:240px;border-radius:8px;background:repeating-conic-gradient(#e5e7eb 0% 25%,transparent 0% 50%) 0 0/20px 20px}
+  .rembg-preview .caption{font-size:.85rem;color:var(--text-secondary);margin-top:8px}
+
+  .spinner-small{width:14px;height:14px;border:2px solid rgba(22,163,74,.3);border-top-color:var(--green);border-radius:50%;animation:spin .6s linear infinite;display:none;margin-right:6px;vertical-align:middle}
+
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 32px;border:none;border-radius:8px;font-size:1rem;font-weight:600;cursor:pointer;transition:background .2s}
+  .btn-primary{background:var(--primary);color:#fff;margin-top:20px;width:100%}
+  .btn-primary:hover{background:var(--primary-hover)}
+  .btn-primary:disabled{opacity:.55;cursor:not-allowed}
+  .btn-outline{background:transparent;border:2px solid var(--primary);color:var(--primary);margin-top:12px}
+  .btn-outline:hover{background:#eef2ff}
+
+  .spinner{width:20px;height:20px;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .6s linear infinite;display:none}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* 流程步骤条 */
+  .pipeline{display:none;margin-top:20px}
+  .pipeline.show{display:block}
+  .pipeline-steps{display:flex;gap:0;position:relative}
+  .pipeline-step{flex:1;text-align:center;padding:12px 4px;position:relative;font-size:.82rem;font-weight:600;color:var(--text-secondary);transition:color .3s}
+  .pipeline-step .step-num{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;border:2px solid var(--border);background:#fff;font-size:.8rem;margin-bottom:4px;transition:all .3s}
+  .pipeline-step.active .step-num{border-color:var(--primary);background:var(--primary);color:#fff}
+  .pipeline-step.done .step-num{border-color:var(--green);background:var(--green);color:#fff}
+  .pipeline-step.active{color:var(--primary)}
+  .pipeline-step.done{color:var(--green)}
+  .pipeline-bar{position:absolute;top:24px;left:10%;right:10%;height:3px;background:var(--border);z-index:0;border-radius:2px}
+  .pipeline-bar-fill{height:100%;background:var(--green);border-radius:2px;transition:width .4s ease;width:0}
+
+  .result{display:none}
+  .result-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+  @media(max-width:768px){.result-grid{grid-template-columns:1fr}}
+
+  .preview-wrap{text-align:center}
+  .preview-wrap img{max-width:100%;border-radius:8px;border:1px solid var(--border)}
+
+  .color-table{width:100%;border-collapse:collapse;font-size:.9rem}
+  .color-table th{background:#f8fafc;padding:10px 12px;text-align:left;font-weight:600;border-bottom:2px solid var(--border)}
+  .color-table td{padding:10px 12px;border-bottom:1px solid var(--border)}
+  .color-swatch{width:28px;height:28px;border-radius:50%;display:inline-block;vertical-align:middle;border:2px solid var(--border);flex-shrink:0}
+  .bead-label{display:flex;align-items:center;gap:10px}
+  .bead-info{line-height:1.4}
+  .bead-code{font-weight:700;font-size:.95rem;color:var(--text)}
+  .bead-name{font-size:.82rem;color:var(--text-secondary)}
+  .bead-count{font-weight:700;font-size:1.1rem;color:var(--primary);text-align:right;white-space:nowrap}
+  .bead-count span{font-size:.78rem;font-weight:400;color:var(--text-secondary)}
+
+  .stats{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+  .stat-item{background:#f8fafc;border-radius:8px;padding:14px 20px;flex:1;min-width:120px;text-align:center}
+  .stat-item .num{font-size:1.5rem;font-weight:700;color:var(--primary)}
+  .stat-item .label{font-size:.85rem;color:var(--text-secondary);margin-top:4px}
+
+  .section-title{font-size:1.15rem;font-weight:700;margin-bottom:16px;padding-bottom:8px;border-bottom:2px solid var(--primary)}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>拼豆图自动生成平台</h1>
+    <p>上传图片，一键生成拼豆像素图纸</p>
+  </header>
+
+  <div class="card">
+    <div class="upload-zone" id="dropZone">
+      <div class="icon">📷</div>
+      <div>点击或拖拽上传图片</div>
+      <div class="hint">支持 JPG / PNG / WEBP，最大 10MB</div>
+      <div class="file-name" id="fileName"></div>
+      <input type="file" id="fileInput" accept="image/*" />
+      <img class="original-preview" id="originalPreview" alt="原图预览" />
+    </div>
+
+    <!-- 抠图功能区 -->
+    <div class="rembg-section">
+      <div class="rembg-header">
+        <div>
+          <div class="title">自动抠图（去除背景）</div>
+          <div class="desc">基于 U2Net 模型，智能提取主体，去除复杂背景</div>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="removeBgToggle" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="rembg-options" id="rembgOptions">
+        <div class="opt-group">
+          <label for="bgColor">背景填充色</label>
+          <input type="color" id="bgColor" value="#ffffff" />
+        </div>
+        <button class="btn-preview-bg" id="previewBgBtn" disabled>
+          <span class="spinner-small" id="bgSpinner"></span>
+          预览抠图效果
+        </button>
+      </div>
+
+      <div class="rembg-preview" id="rembgPreview">
+        <img id="rembgImg" alt="抠图预览" />
+        <div class="caption">抠图结果（棋盘格区域为透明）</div>
+      </div>
+    </div>
+
+    <div class="params">
+      <div>
+        <label for="gridWidth">网格宽度（列数）</label>
+        <input type="number" id="gridWidth" value="80" min="8" max="300" />
+      </div>
+      <div>
+        <label for="gridHeight">网格高度（行数，0=自动）</label>
+        <input type="number" id="gridHeight" value="0" min="0" max="300" />
+      </div>
+      <div>
+        <label for="nColors">颜色数量</label>
+        <select id="nColors">
+          <option value="4">4 色</option>
+          <option value="5">5 色</option>
+          <option value="6">6 色</option>
+          <option value="8" selected>8 色</option>
+          <option value="12">12 色</option>
+          <option value="16">16 色</option>
+          <option value="24">24 色</option>
+        </select>
+      </div>
+      <div>
+        <label for="cellSize">格子大小 (px)</label>
+        <input type="number" id="cellSize" value="8" min="4" max="60" />
+      </div>
+    </div>
+
+    <div style="margin-top:12px;display:flex;align-items:center;gap:10px">
+      <label class="toggle">
+        <input type="checkbox" id="showNumbersToggle" />
+        <span class="slider"></span>
+      </label>
+      <span style="font-size:.9rem;font-weight:600">在格子内显示编号（适合大格子打印用）</span>
+    </div>
+
+    <button class="btn btn-primary" id="generateBtn" disabled>
+      <span class="spinner" id="spinner"></span>
+      <span id="btnText">生成拼豆图</span>
+    </button>
+
+    <!-- 流程步骤条 -->
+    <div class="pipeline" id="pipeline">
+      <div class="pipeline-steps">
+        <div class="pipeline-bar"><div class="pipeline-bar-fill" id="pipelineFill"></div></div>
+        <div class="pipeline-step" id="ps1"><div class="step-num">1</div><div>抠图</div></div>
+        <div class="pipeline-step" id="ps2"><div class="step-num">2</div><div>裁剪主体</div></div>
+        <div class="pipeline-step" id="ps3"><div class="step-num">3</div><div>居中缩放</div></div>
+        <div class="pipeline-step" id="ps4"><div class="step-num">4</div><div>颜色量化</div></div>
+        <div class="pipeline-step" id="ps5"><div class="step-num">5</div><div>生成网格</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="result" id="resultSection">
+    <div class="card">
+      <div class="stats" id="statsBar"></div>
+    </div>
+
+    <div class="result-grid">
+      <div class="card">
+        <div class="section-title">拼豆图纸预览</div>
+        <div class="preview-wrap">
+          <img id="previewImg" alt="拼豆图纸" />
+        </div>
+        <button class="btn btn-outline" id="downloadBtn" style="width:100%">下载 PNG 图纸</button>
+      </div>
+
+      <div class="card">
+        <div class="section-title">所需材料清单</div>
+        <div style="max-height:500px;overflow-y:auto">
+          <table class="color-table">
+            <thead><tr><th>图纸编号</th><th>拼豆颜色</th><th style="text-align:right">所需数量</th></tr></thead>
+            <tbody id="colorTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const dropZone = document.getElementById("dropZone");
+const fileInput = document.getElementById("fileInput");
+const fileName = document.getElementById("fileName");
+const originalPreview = document.getElementById("originalPreview");
+const generateBtn = document.getElementById("generateBtn");
+const spinner = document.getElementById("spinner");
+const btnText = document.getElementById("btnText");
+const resultSection = document.getElementById("resultSection");
+
+const removeBgToggle = document.getElementById("removeBgToggle");
+const rembgOptions = document.getElementById("rembgOptions");
+const previewBgBtn = document.getElementById("previewBgBtn");
+const bgSpinner = document.getElementById("bgSpinner");
+const rembgPreview = document.getElementById("rembgPreview");
+const rembgImg = document.getElementById("rembgImg");
+const bgColorInput = document.getElementById("bgColor");
+
+let selectedFile = null;
+let currentTaskId = null;
+
+// --- 上传 ---
+dropZone.addEventListener("click", () => fileInput.click());
+dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("dragover"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+dropZone.addEventListener("drop", e => {
+  e.preventDefault();
+  dropZone.classList.remove("dragover");
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", () => { if (fileInput.files.length) handleFile(fileInput.files[0]); });
+
+function handleFile(file) {
+  if (!file.type.startsWith("image/")) { alert("请选择图片文件"); return; }
+  if (file.size > 10 * 1024 * 1024) { alert("文件不能超过 10MB"); return; }
+  selectedFile = file;
+  fileName.textContent = file.name;
+  generateBtn.disabled = false;
+  previewBgBtn.disabled = false;
+  rembgPreview.style.display = "none";
+
+  const reader = new FileReader();
+  reader.onload = e => { originalPreview.src = e.target.result; originalPreview.style.display = "block"; };
+  reader.readAsDataURL(file);
+}
+
+// --- 抠图开关 ---
+removeBgToggle.addEventListener("change", () => {
+  rembgOptions.classList.toggle("show", removeBgToggle.checked);
+  if (!removeBgToggle.checked) rembgPreview.style.display = "none";
+});
+
+// --- 抠图预览 ---
+previewBgBtn.addEventListener("click", async () => {
+  if (!selectedFile) return;
+  previewBgBtn.disabled = true;
+  bgSpinner.style.display = "inline-block";
+
+  const form = new FormData();
+  form.append("file", selectedFile);
+
+  try {
+    const res = await fetch("/api/remove-bg", { method: "POST", body: form });
+    if (!res.ok) { const e = await res.json(); throw new Error(e.error || "抠图失败"); }
+    const blob = await res.blob();
+    rembgImg.src = URL.createObjectURL(blob);
+    rembgPreview.style.display = "block";
+  } catch (err) {
+    alert("抠图出错：" + err.message);
+  } finally {
+    previewBgBtn.disabled = false;
+    bgSpinner.style.display = "none";
+  }
+});
+
+// --- 流程步骤动画 ---
+const pipeline = document.getElementById("pipeline");
+const pipelineFill = document.getElementById("pipelineFill");
+const pipelineSteps = [1,2,3,4,5].map(i => document.getElementById("ps" + i));
+
+function resetPipeline() {
+  pipeline.classList.remove("show");
+  pipelineSteps.forEach(s => { s.classList.remove("active", "done"); });
+  pipelineFill.style.width = "0";
+}
+
+function showPipelineStep(step) {
+  pipeline.classList.add("show");
+  pipelineSteps.forEach((s, i) => {
+    s.classList.remove("active");
+    if (i < step - 1) s.classList.add("done");
+    else s.classList.remove("done");
+  });
+  if (step >= 1 && step <= 5) pipelineSteps[step - 1].classList.add("active");
+  pipelineFill.style.width = ((step - 1) / 4 * 100) + "%";
+}
+
+function finishPipeline() {
+  pipelineSteps.forEach(s => { s.classList.remove("active"); s.classList.add("done"); });
+  pipelineFill.style.width = "100%";
+}
+
+// --- 生成拼豆图 ---
+generateBtn.addEventListener("click", async () => {
+  if (!selectedFile) return;
+  generateBtn.disabled = true;
+  spinner.style.display = "inline-block";
+  btnText.textContent = "处理中...";
+  resultSection.style.display = "none";
+  resetPipeline();
+
+  const useBg = removeBgToggle.checked;
+  const hex = bgColorInput.value;
+  const bgR = parseInt(hex.slice(1, 3), 16);
+  const bgG = parseInt(hex.slice(3, 5), 16);
+  const bgB = parseInt(hex.slice(5, 7), 16);
+
+  const form = new FormData();
+  form.append("file", selectedFile);
+  form.append("grid_width", document.getElementById("gridWidth").value);
+  form.append("grid_height", document.getElementById("gridHeight").value);
+  form.append("n_colors", document.getElementById("nColors").value);
+  form.append("cell_size", document.getElementById("cellSize").value);
+  form.append("remove_bg", useBg ? "1" : "0");
+  form.append("show_numbers", document.getElementById("showNumbersToggle").checked ? "1" : "0");
+  form.append("bg_color_r", bgR);
+  form.append("bg_color_g", bgG);
+  form.append("bg_color_b", bgB);
+
+  const steps = useBg ? [1,2,3,4,5] : [3,4,5];
+  let stepIdx = 0;
+  const stepTimer = setInterval(() => {
+    if (stepIdx < steps.length) { showPipelineStep(steps[stepIdx]); stepIdx++; }
+    else clearInterval(stepTimer);
+  }, 600);
+
+  try {
+    const res = await fetch("/api/generate", { method: "POST", body: form });
+    clearInterval(stepTimer);
+    if (!res.ok) { const e = await res.json(); throw new Error(e.error || "生成失败"); }
+    finishPipeline();
+    const data = await res.json();
+    currentTaskId = data.task_id;
+    renderResult(data);
+  } catch (err) {
+    clearInterval(stepTimer);
+    resetPipeline();
+    alert("出错了：" + err.message);
+  } finally {
+    generateBtn.disabled = false;
+    spinner.style.display = "none";
+    btnText.textContent = "生成拼豆图";
+  }
+});
+
+function renderResult(data) {
+  document.getElementById("statsBar").innerHTML = `
+    <div class="stat-item"><div class="num">${data.grid_size.width} x ${data.grid_size.height}</div><div class="label">网格尺寸</div></div>
+    <div class="stat-item"><div class="num">${data.total_beads}</div><div class="label">拼豆总数</div></div>
+    <div class="stat-item"><div class="num">${data.colors.length}</div><div class="label">颜色种类</div></div>
+  `;
+
+  document.getElementById("previewImg").src = `/api/preview/${data.task_id}`;
+
+  const tbody = document.getElementById("colorTableBody");
+  const beadHex = c => {
+    const [r,g,b] = c.bead_rgb || c.rgb;
+    return `#${r.toString(16).padStart(2,'0')}${g.toString(16).padStart(2,'0')}${b.toString(16).padStart(2,'0')}`;
+  };
+  tbody.innerHTML = data.colors.map(c => `
+    <tr>
+      <td><strong>${c.index}</strong></td>
+      <td>
+        <div class="bead-label">
+          <span class="color-swatch" style="background:${beadHex(c)}"></span>
+          <div class="bead-info">
+            <div class="bead-code">${c.bead_code} ${c.bead_name}</div>
+            <div class="bead-name">MARD色号 ${c.bead_code}</div>
+          </div>
+        </div>
+      </td>
+      <td class="bead-count">${c.count} <span>颗</span></td>
+    </tr>
+  `).join("");
+
+  resultSection.style.display = "block";
+  resultSection.scrollIntoView({ behavior: "smooth" });
+}
+
+document.getElementById("downloadBtn").addEventListener("click", () => {
+  if (!currentTaskId) return;
+  const a = document.createElement("a");
+  a.href = `/api/download/${currentTaskId}`;
+  a.download = `pindou_${currentTaskId}.png`;
+  a.click();
+});
+</script>
+</body>
+</html>
